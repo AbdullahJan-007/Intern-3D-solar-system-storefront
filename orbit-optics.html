@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orbit & Optics — Telescopes Charted Among the Planets</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --void:#05070d;
+    --void-2:#0b0f1a;
+    --panel:rgba(14,18,29,0.74);
+    --panel-border:rgba(200,150,75,0.22);
+    --brass:#c8964b;
+    --brass-bright:#e8b56e;
+    --brass-dim:rgba(200,150,75,0.35);
+    --ink:#f1eee6;
+    --ink-dim:#a9a8a2;
+    --serif:'Fraunces', serif;
+    --sans:'Inter', sans-serif;
+    --mono:'IBM Plex Mono', monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;background:var(--void);color:var(--ink);font-family:var(--sans);overflow:hidden;}
+  #app{position:relative;width:100vw;height:100vh;}
+  canvas#scene{display:block;width:100%;height:100%;cursor:grab;}
+  canvas#scene.dragging{cursor:grabbing;}
+  canvas#scene.hoverable{cursor:pointer;}
+
+  /* ---------- vignette / grain atmosphere ---------- */
+  #vignette{
+    position:absolute;inset:0;pointer-events:none;z-index:5;
+    background:radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,0.55) 100%);
+  }
+
+  /* ---------- loading screen ---------- */
+  #loading-screen{
+    position:fixed;inset:0;background:var(--void);z-index:100;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    transition:opacity .7s ease, visibility .7s ease;
+  }
+  #loading-screen.hidden{opacity:0;visibility:hidden;}
+  .load-mark{font-family:var(--serif);font-style:italic;font-size:1.4rem;letter-spacing:.04em;color:var(--brass-bright);}
+  .load-bar{width:220px;height:1px;background:rgba(255,255,255,0.12);position:relative;overflow:hidden;}
+  .load-bar::after{content:'';position:absolute;left:0;top:0;height:100%;width:40%;background:var(--brass);animation:load 1.1s ease-in-out infinite;}
+  @keyframes load{0%{transform:translateX(-100%);}100%{transform:translateX(350%);}}
+  .load-sub{font-family:var(--mono);font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim);}
+
+  /* ---------- HUD ---------- */
+  header.hud{
+    position:absolute;top:0;left:0;right:0;z-index:20;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:26px 34px;pointer-events:none;
+  }
+  .brand{font-family:var(--serif);font-style:italic;font-size:1.35rem;letter-spacing:.02em;pointer-events:auto;}
+  .brand small{display:block;font-family:var(--mono);font-style:normal;font-size:.62rem;letter-spacing:.22em;color:var(--ink-dim);text-transform:uppercase;margin-top:2px;}
+  .hud-controls{display:flex;gap:10px;pointer-events:auto;}
+
+  button.hud-btn{
+    font-family:var(--mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;
+    background:var(--panel);border:1px solid var(--panel-border);color:var(--ink);
+    padding:10px 16px;border-radius:2px;cursor:pointer;backdrop-filter:blur(10px);
+    display:flex;align-items:center;gap:8px;transition:border-color .25s ease, color .25s ease, background .25s ease;
+  }
+  button.hud-btn:hover{border-color:var(--brass);color:var(--brass-bright);}
+  button.hud-btn:focus-visible{outline:2px solid var(--brass);outline-offset:2px;}
+  button.hud-btn .count{background:var(--brass);color:#1a1206;padding:1px 6px;border-radius:10px;font-size:.65rem;min-width:16px;text-align:center;}
+  button.hud-btn.active{border-color:var(--brass-bright);color:var(--brass-bright);background:rgba(200,150,75,0.12);}
+
+  /* ---------- intro caption ---------- */
+  #intro-caption{
+    position:absolute;left:34px;bottom:34px;z-index:15;max-width:420px;pointer-events:none;
+    transition:opacity .8s ease, transform .8s ease;
+  }
+  #intro-caption.hidden{opacity:0;transform:translateY(10px);}
+  #intro-caption h1{font-family:var(--serif);font-weight:500;font-size:2.1rem;line-height:1.15;margin:0 0 10px;}
+  #intro-caption h1 em{color:var(--brass-bright);font-style:italic;}
+  #intro-caption p{font-size:.85rem;color:var(--ink-dim);line-height:1.6;margin:0;max-width:360px;}
+
+  /* ---------- glass side panels (product + cart) ---------- */
+  aside.glass-panel{
+    position:absolute;top:0;right:0;height:100%;width:min(400px,92vw);z-index:30;
+    background:var(--panel);border-left:1px solid var(--panel-border);backdrop-filter:blur(18px);
+    transform:translateX(100%);transition:transform .5s cubic-bezier(.19,1,.22,1);
+    display:flex;flex-direction:column;pointer-events:none;
+  }
+  aside.glass-panel.open{transform:translateX(0);pointer-events:auto;}
+  .panel-head{display:flex;justify-content:space-between;align-items:flex-start;padding:26px 26px 0;}
+  .panel-close{background:none;border:1px solid var(--panel-border);color:var(--ink-dim);width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:.9rem;line-height:1;}
+  .panel-close:hover{color:var(--brass-bright);border-color:var(--brass);}
+  .panel-eyebrow{font-family:var(--mono);font-size:.65rem;letter-spacing:.2em;text-transform:uppercase;color:var(--brass);}
+  .panel-body{padding:16px 26px 26px;overflow-y:auto;flex:1;}
+  .panel-body h2{font-family:var(--serif);font-weight:500;font-size:1.7rem;margin:6px 0 4px;}
+  .panel-price{font-family:var(--mono);font-size:1rem;color:var(--brass-bright);margin-bottom:16px;}
+  .panel-desc{font-size:.88rem;line-height:1.65;color:var(--ink-dim);margin-bottom:22px;}
+  .spec-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;border-top:1px solid var(--panel-border);padding-top:18px;margin-bottom:24px;}
+  .spec-item .label{font-family:var(--mono);font-size:.6rem;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim);}
+  .spec-item .value{font-family:var(--serif);font-size:1.05rem;margin-top:3px;}
+  .btn-primary{
+    width:100%;padding:14px;background:var(--brass);color:#1a1206;border:none;border-radius:2px;
+    font-family:var(--mono);font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;
+    transition:background .2s ease, transform .2s ease;
+  }
+  .btn-primary:hover{background:var(--brass-bright);}
+  .btn-primary:active{transform:scale(.98);}
+  .btn-ghost{
+    width:100%;margin-top:10px;padding:12px;background:transparent;color:var(--ink-dim);
+    border:1px solid var(--panel-border);border-radius:2px;font-family:var(--mono);font-size:.72rem;
+    letter-spacing:.08em;text-transform:uppercase;cursor:pointer;
+  }
+  .btn-ghost:hover{color:var(--brass-bright);border-color:var(--brass);}
+
+  /* ---------- cart ---------- */
+  .cart-item{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid var(--panel-border);}
+  .cart-swatch{width:44px;height:44px;border-radius:50%;flex-shrink:0;}
+  .cart-info{flex:1;}
+  .cart-info .name{font-family:var(--serif);font-size:1rem;}
+  .cart-info .price{font-family:var(--mono);font-size:.75rem;color:var(--brass-bright);margin-top:2px;}
+  .qty-row{display:flex;align-items:center;gap:10px;margin-top:8px;}
+  .qty-btn{width:22px;height:22px;background:rgba(255,255,255,0.06);border:1px solid var(--panel-border);color:var(--ink);cursor:pointer;font-family:var(--mono);}
+  .qty-btn:hover{border-color:var(--brass);color:var(--brass-bright);}
+  .remove-link{font-family:var(--mono);font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim);background:none;border:none;cursor:pointer;text-decoration:underline;padding:0;}
+  .remove-link:hover{color:var(--brass-bright);}
+  .cart-empty{color:var(--ink-dim);font-size:.85rem;line-height:1.6;padding-top:40px;text-align:center;}
+  .cart-total-row{display:flex;justify-content:space-between;font-family:var(--mono);font-size:.85rem;padding:18px 0;border-top:1px solid var(--panel-border);margin-top:6px;}
+
+  /* ---------- tour caption ---------- */
+  #tour-caption{
+    position:absolute;left:50%;bottom:40px;transform:translate(-50%,10px);z-index:25;
+    max-width:520px;text-align:center;background:var(--panel);border:1px solid var(--panel-border);
+    padding:18px 28px;border-radius:2px;backdrop-filter:blur(14px);opacity:0;transition:opacity .5s ease, transform .5s ease;
+    pointer-events:none;
+  }
+  #tour-caption.visible{opacity:1;transform:translate(-50%,0);}
+  #tour-caption .eyebrow{font-family:var(--mono);font-size:.6rem;letter-spacing:.2em;text-transform:uppercase;color:var(--brass);margin-bottom:6px;}
+  #tour-caption p{margin:0;font-size:.88rem;color:var(--ink-dim);line-height:1.55;}
+  #tour-caption .tour-close{margin-top:12px;background:none;border:1px solid var(--panel-border);color:var(--ink-dim);font-family:var(--mono);font-size:.65rem;letter-spacing:.1em;text-transform:uppercase;padding:6px 14px;cursor:pointer;pointer-events:auto;}
+  #tour-caption .tour-close:hover{border-color:var(--brass);color:var(--brass-bright);}
+
+  /* ---------- toast ---------- */
+  #toast{
+    position:absolute;left:50%;top:26px;transform:translate(-50%,-20px);z-index:60;
+    background:var(--brass);color:#1a1206;padding:12px 22px;border-radius:2px;font-family:var(--mono);
+    font-size:.75rem;letter-spacing:.05em;opacity:0;transition:opacity .35s ease, transform .35s ease;pointer-events:none;
+  }
+  #toast.visible{opacity:1;transform:translate(-50%,0);}
+
+  /* ---------- helper prompt near orbit ---------- */
+  #hint{
+    position:absolute;right:34px;bottom:34px;z-index:12;font-family:var(--mono);font-size:.65rem;
+    letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim);text-align:right;pointer-events:none;
+    transition:opacity .6s ease;
+  }
+  #hint.hidden{opacity:0;}
+
+  @media (prefers-reduced-motion: reduce){
+    *{transition-duration:.01ms !important;animation-duration:.01ms !important;}
+  }
+
+  @media (max-width:640px){
+    aside.glass-panel{width:100vw;}
+    #intro-caption h1{font-size:1.5rem;}
+    header.hud{padding:18px;}
+    .brand small{display:none;}
+  }
+</style>
+</head>
+<body>
+<div id="loading-screen">
+  <div class="load-mark">Orbit &amp; Optics</div>
+  <div class="load-bar"></div>
+  <div class="load-sub">Charting the instruments</div>
+</div>
+
+<div id="app">
+  <canvas id="scene"></canvas>
+  <div id="vignette"></div>
+
+  <header class="hud">
+    <div class="brand">Orbit &amp; Optics<small>Telescopes, charted among the planets</small></div>
+    <div class="hud-controls">
+      <button class="hud-btn" id="btn-sound" aria-label="Toggle ambient sound">◐ Sound</button>
+      <button class="hud-btn" id="btn-tour" aria-label="Start guided tour">▷ Tour</button>
+      <button class="hud-btn" id="btn-cart" aria-label="Open cart">✦ Cart <span class="count" id="cart-count">0</span></button>
+    </div>
+  </header>
+
+  <div id="intro-caption">
+    <h1>Six instruments.<br>One <em>orbiting</em> catalog.</h1>
+    <p>Every planet in view is a telescope for sale. Drag to look around, scroll to move through space, and click any world to inspect what it carries.</p>
+  </div>
+
+  <div id="hint">Drag to orbit · Scroll to move · Click a planet to inspect</div>
+
+  <aside class="glass-panel" id="product-panel">
+    <div class="panel-head">
+      <div>
+        <div class="panel-eyebrow" id="product-orbit-label">Orbit 01</div>
+      </div>
+      <button class="panel-close" id="product-close" aria-label="Close">✕</button>
+    </div>
+    <div class="panel-body">
+      <h2 id="product-name">—</h2>
+      <div class="panel-price" id="product-price">—</div>
+      <p class="panel-desc" id="product-desc">—</p>
+      <div class="spec-grid" id="product-specs"></div>
+      <button class="btn-primary" id="product-add">Add to Cart</button>
+      <button class="btn-ghost" id="product-back">Back to the Galaxy</button>
+    </div>
+  </aside>
+
+  <aside class="glass-panel" id="cart-drawer">
+    <div class="panel-head">
+      <div><div class="panel-eyebrow">Your Cart</div></div>
+      <button class="panel-close" id="cart-close" aria-label="Close cart">✕</button>
+    </div>
+    <div class="panel-body" id="cart-body">
+      <div class="cart-empty">No instruments selected yet.<br>Click a planet to begin.</div>
+    </div>
+  </aside>
+
+  <div id="tour-caption">
+    <div class="eyebrow" id="tour-eyebrow">Orbit 01</div>
+    <p id="tour-text">—</p>
+    <button class="tour-close" id="tour-stop">End Tour</button>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ============================================================
+     DATA — the catalog. Each planet IS a product.
+     ============================================================ */
+  const PLANETS = [
+    {
+      id:'ember-scout', name:'Ember Scout 60', price:189,
+      color:0xc8964b, accent:0xe8b56e, size:1.05, orbitRadius:7, orbitSpeed:0.35, ring:false,
+      desc:'A pocket refractor built for the impatient stargazer. Packs into a daypack and finds first light in under a minute.',
+      specs:{Aperture:'60mm', Focal:'400mm', Weight:'1.1kg', Mount:'Alt-Az'},
+      tour:'The Ember Scout opens the tour — small enough for a jacket pocket, honest enough for a first look at the Moon.'
+    },
+    {
+      id:'halcyon-90', name:'Halcyon 90 Achromat', price:349,
+      color:0x8fa7b3, accent:0xc9dbe3, size:1.3, orbitRadius:10.5, orbitSpeed:0.27, ring:false,
+      desc:'A steady achromatic refractor for planetary detail. Saturn\'s rings resolve cleanly even on a still balcony.',
+      specs:{Aperture:'90mm', Focal:'900mm', Weight:'3.4kg', Mount:'Equatorial'},
+      tour:'Further out, the Halcyon 90 trades portability for reach — this is the one that shows you Saturn\'s rings properly.'
+    },
+    {
+      id:'meridian-reflector', name:'Meridian 130 Newtonian', price:459,
+      color:0x6e5b4b, accent:0xd9a45a, size:1.55, orbitRadius:14, orbitSpeed:0.21, ring:true,
+      desc:'A mirror-based reflector with a wide light-gathering eye. Faint nebulae start to show real structure.',
+      specs:{Aperture:'130mm', Focal:'650mm', Weight:'6.2kg', Mount:'Dobsonian'},
+      tour:'The Meridian carries its own dust ring of accessories — eyepieces and filters bundled straight into the kit.'
+    },
+    {
+      id:'voyager-dobsonian', name:'Voyager 200 Dobsonian', price:729,
+      color:0xb5651d, accent:0xf2a765, size:1.95, orbitRadius:17.5, orbitSpeed:0.16, ring:false,
+      desc:'A big, simple mirror on a big, simple mount. Galaxies stop being smudges and start being shapes.',
+      specs:{Aperture:'200mm', Focal:'1200mm', Weight:'14kg', Mount:'Dobsonian'},
+      tour:'The Voyager is the largest scope in orbit — the one deep-sky observers ask for by name.'
+    },
+    {
+      id:'aurora-apo', name:'Aurora 80 ED Apo', price:1120,
+      color:0xd9c27e, accent:0xfff0c2, size:1.4, orbitRadius:21, orbitSpeed:0.13, ring:false,
+      desc:'A colour-corrected apochromatic build for astrophotography. Stars stay pin-sharp to the very edge of frame.',
+      specs:{Aperture:'80mm', Focal:'560mm', Weight:'2.9kg', Mount:'Equatorial GoTo'},
+      tour:'The Aurora is built for cameras, not just eyes — its extra-low-dispersion glass keeps colour fringing out of your frames.'
+    },
+    {
+      id:'obscura-cassegrain', name:'Obscura 150 Cassegrain', price:899,
+      color:0x4b5a6e, accent:0x9fb3d1, size:1.5, orbitRadius:24.5, orbitSpeed:0.10, ring:false,
+      desc:'A folded-optics design that packs a long focal length into a short tube. The travel choice for serious aperture.',
+      specs:{Aperture:'150mm', Focal:'1500mm', Weight:'5.8kg', Mount:'Fork, GoTo'},
+      tour:'And furthest out, the Obscura folds a long focal length into a short tube — serious reach that still fits in a car boot.'
+    }
+  ];
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ============================================================
+     THREE.JS SCENE SETUP
+     ============================================================ */
+  const canvas = document.getElementById('scene');
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:false});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05070d);
+  scene.fog = new THREE.FogExp2(0x05070d, 0.012);
+
+  const camera = new THREE.PerspectiveCamera(52, window.innerWidth/window.innerHeight, 0.1, 500);
+
+  function resize(){
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ---------- lighting ---------- */
+  scene.add(new THREE.AmbientLight(0x2a3448, 0.7));
+  const sunLight = new THREE.PointLight(0xfff3d6, 2.6, 0, 2);
+  scene.add(sunLight);
+  const rim = new THREE.DirectionalLight(0x4a5aa0, 0.35);
+  rim.position.set(-20, 10, -10);
+  scene.add(rim);
+
+  /* ---------- starfield ---------- */
+  (function starfield(){
+    const count = 2200;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(count*3);
+    for(let i=0;i<count;i++){
+      const r = 120 + Math.random()*260;
+      const theta = Math.random()*Math.PI*2;
+      const phi = Math.acos(2*Math.random()-1);
+      pos[i*3] = r*Math.sin(phi)*Math.cos(theta);
+      pos[i*3+1] = r*Math.cos(phi);
+      pos[i*3+2] = r*Math.sin(phi)*Math.sin(theta);
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+    const mat = new THREE.PointsMaterial({color:0xf1eee6, size:0.5, sizeAttenuation:true, transparent:true, opacity:0.75});
+    scene.add(new THREE.Points(geo, mat));
+  })();
+
+  /* ---------- procedural planet texture (no external images) ---------- */
+  function makePlanetTexture(baseHex, accentHex){
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d');
+    const base = new THREE.Color(baseHex);
+    const accent = new THREE.Color(accentHex);
+    const toRGB = (col)=>`rgb(${Math.round(col.r*255)},${Math.round(col.g*255)},${Math.round(col.b*255)})`;
+
+    const grad = ctx.createRadialGradient(96,90,10,128,128,190);
+    grad.addColorStop(0, toRGB(base.clone().lerp(new THREE.Color(0xffffff),0.28)));
+    grad.addColorStop(0.55, toRGB(base));
+    grad.addColorStop(1, toRGB(base.clone().lerp(new THREE.Color(0x000000),0.45)));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0,0,256,256);
+
+    // banding
+    ctx.globalAlpha = 0.18;
+    for(let i=0;i<7;i++){
+      ctx.fillStyle = toRGB(accent);
+      const y = Math.random()*256;
+      const h = 6 + Math.random()*18;
+      ctx.fillRect(0,y,256,h);
+    }
+    ctx.globalAlpha = 1;
+
+    // speckle / crater texture
+    for(let i=0;i<140;i++){
+      const x = Math.random()*256, y = Math.random()*256, r = Math.random()*2.4;
+      ctx.beginPath();
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.08)';
+      ctx.arc(x,y,r,0,Math.PI*2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /* ---------- sun ---------- */
+  const sun = new THREE.Mesh(
+    new THREE.SphereGeometry(2.6, 48, 48),
+    new THREE.MeshBasicMaterial({color:0xffdf9e})
+  );
+  scene.add(sun);
+  const sunGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(3.4, 32, 32),
+    new THREE.MeshBasicMaterial({color:0xffb95e, transparent:true, opacity:0.18})
+  );
+  scene.add(sunGlow);
+
+  /* ---------- orbit rings (visual paths) ---------- */
+  function makeOrbitLine(radius){
+    const pts = [];
+    for(let i=0;i<=128;i++){
+      const a = (i/128)*Math.PI*2;
+      pts.push(new THREE.Vector3(Math.cos(a)*radius, 0, Math.sin(a)*radius));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({color:0xc8964b, transparent:true, opacity:0.16});
+    return new THREE.LineLoop(geo, mat);
+  }
+
+  /* ---------- build planets ---------- */
+  const planetObjs = PLANETS.map((p)=>{
+    const tex = makePlanetTexture(p.color, p.accent);
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(p.size, 42, 42),
+      new THREE.MeshStandardMaterial({map:tex, roughness:0.75, metalness:0.15})
+    );
+    mesh.userData.id = p.id;
+    scene.add(mesh);
+    scene.add(makeOrbitLine(p.orbitRadius));
+
+    if(p.ring){
+      const ringMesh = new THREE.Mesh(
+        new THREE.RingGeometry(p.size*1.5, p.size*2.3, 64),
+        new THREE.MeshBasicMaterial({color:p.accent, side:THREE.DoubleSide, transparent:true, opacity:0.45})
+      );
+      ringMesh.rotation.x = Math.PI*0.42;
+      mesh.add(ringMesh);
+    }
+    return {
+      data:p, mesh,
+      angle: Math.random()*Math.PI*2,
+      spinSpeed: 0.15 + Math.random()*0.2
+    };
+  });
+
+  /* ============================================================
+     CAMERA — custom orbit + fly-to control (no external addons)
+     ============================================================ */
+  const camState = {
+    target: new THREE.Vector3(0,0,0),
+    radius: 40, theta: 0.65, phi: 1.15,
+    minRadius: 5, maxRadius: 90,
+    dragging:false, lastX:0, lastY:0, moved:0,
+    flying:false
+  };
+
+  function applyCamera(){
+    const {target, radius, theta, phi} = camState;
+    const x = target.x + radius*Math.sin(phi)*Math.sin(theta);
+    const y = target.y + radius*Math.cos(phi);
+    const z = target.z + radius*Math.sin(phi)*Math.cos(theta);
+    camera.position.set(x,y,z);
+    camera.lookAt(target);
+  }
+  applyCamera();
+
+  function easeInOutCubic(t){ return t<0.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2; }
+
+  function flyCamera({target, radius, theta, phi}, duration, onDone){
+    const dur = reducedMotion ? 1 : duration;
+    const start = {
+      tx:camState.target.x, ty:camState.target.y, tz:camState.target.z,
+      radius:camState.radius, theta:camState.theta, phi:camState.phi
+    };
+    // shortest-path theta interpolation
+    let dTheta = theta - start.theta;
+    while(dTheta > Math.PI) dTheta -= Math.PI*2;
+    while(dTheta < -Math.PI) dTheta += Math.PI*2;
+
+    camState.flying = true;
+    const t0 = performance.now();
+    function step(now){
+      const t = Math.min(1, (now-t0)/dur);
+      const e = easeInOutCubic(t);
+      camState.target.set(
+        start.tx + (target.x-start.tx)*e,
+        start.ty + (target.y-start.ty)*e,
+        start.tz + (target.z-start.tz)*e
+      );
+      camState.radius = start.radius + (radius-start.radius)*e;
+      camState.theta = start.theta + dTheta*e;
+      camState.phi = start.phi + (phi-start.phi)*e;
+      applyCamera();
+      if(t<1){ requestAnimationFrame(step); }
+      else { camState.flying = false; if(onDone) onDone(); }
+    }
+    requestAnimationFrame(step);
+  }
+
+  /* ---------- pointer controls ---------- */
+  function pointerDown(x,y){
+    camState.dragging = true; camState.lastX = x; camState.lastY = y; camState.moved = 0;
+    canvas.classList.add('dragging');
+  }
+  function pointerMove(x,y){
+    if(!camState.dragging || camState.flying) return;
+    const dx = x-camState.lastX, dy = y-camState.lastY;
+    camState.moved += Math.abs(dx)+Math.abs(dy);
+    camState.theta -= dx*0.0045;
+    camState.phi = Math.max(0.35, Math.min(Math.PI-0.35, camState.phi - dy*0.0045));
+    camState.lastX = x; camState.lastY = y;
+    applyCamera();
+  }
+  function pointerUp(x,y){
+    camState.dragging = false;
+    canvas.classList.remove('dragging');
+    if(camState.moved < 6 && !camState.flying){
+      handleClick(x,y);
+    }
+  }
+
+  canvas.addEventListener('mousedown', e=>pointerDown(e.clientX,e.clientY));
+  window.addEventListener('mousemove', e=>pointerMove(e.clientX,e.clientY));
+  window.addEventListener('mouseup', e=>pointerUp(e.clientX,e.clientY));
+  canvas.addEventListener('touchstart', e=>{const t=e.touches[0]; pointerDown(t.clientX,t.clientY);}, {passive:true});
+  window.addEventListener('touchmove', e=>{const t=e.touches[0]; pointerMove(t.clientX,t.clientY);}, {passive:true});
+  window.addEventListener('touchend', e=>{const t=e.changedTouches[0]; pointerUp(t.clientX,t.clientY);});
+  canvas.addEventListener('wheel', e=>{
+    if(camState.flying) return;
+    e.preventDefault();
+    const max = camState.focused ? 26 : camState.maxRadius;
+    const min = camState.focused ? camState.focusMin : camState.minRadius;
+    camState.radius = Math.max(min, Math.min(max, camState.radius + e.deltaY*0.02));
+    applyCamera();
+  }, {passive:false});
+
+  /* ---------- raycast click ---------- */
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  function handleClick(x,y){
+    const rect = canvas.getBoundingClientRect();
+    ndc.x = ((x-rect.left)/rect.width)*2-1;
+    ndc.y = -((y-rect.top)/rect.height)*2+1;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(planetObjs.map(p=>p.mesh));
+    if(hits.length){
+      const hit = planetObjs.find(p=>p.mesh === hits[0].object);
+      selectPlanet(hit, false);
+    }
+  }
+  // hover cursor feedback
+  window.addEventListener('mousemove', e=>{
+    if(camState.dragging) return;
+    const rect = canvas.getBoundingClientRect();
+    if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom) return;
+    ndc.x = ((e.clientX-rect.left)/rect.width)*2-1;
+    ndc.y = -((e.clientY-rect.top)/rect.height)*2+1;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(planetObjs.map(p=>p.mesh));
+    canvas.classList.toggle('hoverable', hits.length>0);
+  });
+
+  /* ============================================================
+     ANIMATION LOOP
+     ============================================================ */
+  let paused = false;
+  let last = performance.now();
+  function animate(now){
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now-last)/1000);
+    last = now;
+
+    sun.rotation.y += dt*0.05;
+    sunGlow.scale.setScalar(1 + Math.sin(now*0.001)*0.03);
+
+    if(!paused){
+      planetObjs.forEach(p=>{
+        const speed = reducedMotion ? p.data.orbitSpeed*0.25 : p.data.orbitSpeed;
+        p.angle += dt*speed*0.35;
+        p.mesh.position.set(Math.cos(p.angle)*p.data.orbitRadius, 0, Math.sin(p.angle)*p.data.orbitRadius);
+        p.mesh.rotation.y += dt*p.spinSpeed;
+      });
+    } else {
+      planetObjs.forEach(p=>{ p.mesh.rotation.y += dt*p.spinSpeed*0.4; });
+    }
+
+    if(camState.focused){
+      camState.target.copy(camState.focused.mesh.position);
+      if(!camState.flying) applyCamera();
+    }
+
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animate);
+
+  /* ============================================================
+     UI — product panel, cart, tour, sound, toast
+     ============================================================ */
+  const el = id => document.getElementById(id);
+  const productPanel = el('product-panel');
+  const cartDrawer = el('cart-drawer');
+  const introCaption = el('intro-caption');
+  const hint = el('hint');
+
+  function fadeIntro(){
+    introCaption.classList.add('hidden');
+    hint.classList.add('hidden');
+  }
+
+  function showToast(msg){
+    const t = el('toast');
+    t.textContent = msg;
+    t.classList.add('visible');
+    clearTimeout(showToast._tm);
+    showToast._tm = setTimeout(()=>t.classList.remove('visible'), 2400);
+  }
+
+  /* ---------- select / focus a planet ---------- */
+  function selectPlanet(planetObj, fromTour){
+    fadeIntro();
+    paused = true;
+    camState.focused = planetObj;
+    camState.focusMin = planetObj.data.size*2.2 + 2;
+    const desiredRadius = planetObj.data.size*5.5 + 5;
+    flyCamera({
+      target: planetObj.mesh.position.clone(),
+      radius: desiredRadius,
+      theta: camState.theta,
+      phi: 1.25
+    }, 1100, ()=>{
+      if(!fromTour) openProductPanel(planetObj.data);
+    });
+  }
+
+  function returnToGalaxy(){
+    camState.focused = null;
+    paused = false;
+    flyCamera({target:new THREE.Vector3(0,0,0), radius:40, theta:camState.theta, phi:1.15}, 900);
+    closeProductPanel();
+  }
+
+  /* ---------- product panel ---------- */
+  function openProductPanel(p){
+    el('product-orbit-label').textContent = 'Orbit ' + String(PLANETS.indexOf(p)+1).padStart(2,'0');
+    el('product-name').textContent = p.name;
+    el('product-price').textContent = '$' + p.price.toLocaleString();
+    el('product-desc').textContent = p.desc;
+    const grid = el('product-specs');
+    grid.innerHTML = '';
+    Object.entries(p.specs).forEach(([label,value])=>{
+      const item = document.createElement('div');
+      item.className = 'spec-item';
+      item.innerHTML = `<div class="label">${label}</div><div class="value">${value}</div>`;
+      grid.appendChild(item);
+    });
+    el('product-add').onclick = ()=> addToCart(p.id);
+    productPanel.classList.add('open');
+  }
+  function closeProductPanel(){ productPanel.classList.remove('open'); }
+
+  el('product-close').addEventListener('click', returnToGalaxy);
+  el('product-back').addEventListener('click', returnToGalaxy);
+
+  document.addEventListener('keydown', e=>{
+    if(e.key === 'Escape'){
+      if(productPanel.classList.contains('open')) returnToGalaxy();
+      if(cartDrawer.classList.contains('open')) cartDrawer.classList.remove('open');
+    }
+  });
+
+  /* ---------- cart ---------- */
+  const cart = new Map(); // id -> qty
+
+  function addToCart(id){
+    cart.set(id, (cart.get(id)||0)+1);
+    renderCart();
+    showToast('Added to cart');
+  }
+  function changeQty(id, delta){
+    const next = (cart.get(id)||0) + delta;
+    if(next <= 0) cart.delete(id); else cart.set(id, next);
+    renderCart();
+  }
+  function removeItem(id){ cart.delete(id); renderCart(); }
+
+  function renderCart(){
+    const body = el('cart-body');
+    const countEl = el('cart-count');
+    let count = 0, total = 0;
+    cart.forEach((qty,id)=>{ count += qty; });
+    countEl.textContent = String(count);
+
+    if(cart.size === 0){
+      body.innerHTML = '<div class="cart-empty">No instruments selected yet.<br>Click a planet to begin.</div>';
+      return;
+    }
+    body.innerHTML = '';
+    cart.forEach((qty,id)=>{
+      const p = PLANETS.find(pl=>pl.id===id);
+      total += p.price*qty;
+      const row = document.createElement('div');
+      row.className = 'cart-item';
+      row.innerHTML = `
+        <div class="cart-swatch" style="background:#${p.color.toString(16).padStart(6,'0')}"></div>
+        <div class="cart-info">
+          <div class="name">${p.name}</div>
+          <div class="price">$${p.price.toLocaleString()} each</div>
+          <div class="qty-row">
+            <button class="qty-btn" data-act="dec" data-id="${id}">−</button>
+            <span>${qty}</span>
+            <button class="qty-btn" data-act="inc" data-id="${id}">+</button>
+            <button class="remove-link" data-act="rm" data-id="${id}">remove</button>
+          </div>
+        </div>`;
+      body.appendChild(row);
+    });
+    const totalRow = document.createElement('div');
+    totalRow.className = 'cart-total-row';
+    totalRow.innerHTML = `<span>Total</span><span>$${total.toLocaleString()}</span>`;
+    body.appendChild(totalRow);
+    const checkout = document.createElement('button');
+    checkout.className = 'btn-primary';
+    checkout.textContent = 'Checkout (Demo)';
+    checkout.onclick = ()=>{
+      cart.clear(); renderCart();
+      showToast('Order placed — a confirmation is on its way.');
+      cartDrawer.classList.remove('open');
+    };
+    body.appendChild(checkout);
+
+    body.querySelectorAll('button[data-act]').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const id = btn.dataset.id, act = btn.dataset.act;
+        if(act==='inc') changeQty(id,1);
+        else if(act==='dec') changeQty(id,-1);
+        else if(act==='rm') removeItem(id);
+      });
+    });
+  }
+  renderCart();
+
+  el('btn-cart').addEventListener('click', ()=>{
+    cartDrawer.classList.toggle('open');
+    if(productPanel.classList.contains('open')) returnToGalaxy();
+  });
+  el('cart-close').addEventListener('click', ()=>cartDrawer.classList.remove('open'));
+
+  /* ============================================================
+     GUIDED TOUR
+     ============================================================ */
+  let touring = false, tourIndex = 0, tourTimer = null;
+  const tourCaption = el('tour-caption');
+
+  function startTour(){
+    if(touring) return;
+    touring = true;
+    tourIndex = 0;
+    el('btn-tour').classList.add('active');
+    el('btn-tour').textContent = '▷ Touring…';
+    closeProductPanel();
+    cartDrawer.classList.remove('open');
+    runTourStep();
+  }
+  function runTourStep(){
+    if(!touring) return;
+    const obj = planetObjs[tourIndex];
+    tourCaption.classList.add('visible');
+    el('tour-eyebrow').textContent = 'Orbit ' + String(tourIndex+1).padStart(2,'0') + ' · ' + obj.data.name;
+    el('tour-text').textContent = obj.data.tour;
+    selectPlanet(obj, true);
+    clearTimeout(tourTimer);
+    tourTimer = setTimeout(()=>{
+      tourIndex++;
+      if(tourIndex >= planetObjs.length){ stopTour(); }
+      else runTourStep();
+    }, 4600);
+  }
+  function stopTour(){
+    touring = false;
+    clearTimeout(tourTimer);
+    tourCaption.classList.remove('visible');
+    el('btn-tour').classList.remove('active');
+    el('btn-tour').textContent = '▷ Tour';
+    returnToGalaxy();
+  }
+  el('btn-tour').addEventListener('click', ()=> touring ? stopTour() : startTour());
+  el('tour-stop').addEventListener('click', stopTour);
+
+  /* ============================================================
+     AMBIENT SOUND — synthesized, no external audio file
+     ============================================================ */
+  let audioCtx=null, droneNodes=null, soundOn=false;
+  function startSound(){
+    if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    const ctx = audioCtx;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(ctx.destination);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 420;
+    filter.connect(gain);
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sine'; osc1.frequency.value = 55;
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'sine'; osc2.frequency.value = 82.5;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.06;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 60;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+
+    osc1.connect(filter); osc2.connect(filter);
+    osc1.start(); osc2.start(); lfo.start();
+    gain.gain.linearRampToValueAtTime(0.05, ctx.currentTime+1.4);
+
+    droneNodes = {gain, osc1, osc2, lfo};
+  }
+  function stopSound(){
+    if(!droneNodes) return;
+    const {gain, osc1, osc2, lfo} = droneNodes;
+    const ctx = audioCtx;
+    gain.gain.linearRampToValueAtTime(0, ctx.currentTime+0.6);
+    setTimeout(()=>{ osc1.stop(); osc2.stop(); lfo.stop(); }, 700);
+    droneNodes = null;
+  }
+  el('btn-sound').addEventListener('click', ()=>{
+    soundOn = !soundOn;
+    el('btn-sound').classList.toggle('active', soundOn);
+    el('btn-sound').textContent = soundOn ? '◉ Sound' : '◐ Sound';
+    if(soundOn) startSound(); else stopSound();
+  });
+
+  /* ============================================================
+     BOOT
+     ============================================================ */
+  window.addEventListener('load', ()=>{
+    setTimeout(()=>{ el('loading-screen').classList.add('hidden'); }, 650);
+  });
+})();
+</script>
+</body>
+</html>
